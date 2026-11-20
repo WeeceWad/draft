@@ -169,3 +169,4 @@ button.danger{background:transparent;border:1px solid var(--red);color:var(--red
 .chem-key{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin:0 4px 0 8px}.chem-key.chem-green{background:#5fd38d}.chem-key.chem-amber{background:#f5be6e}.chem-key.chem-red{background:#ff6b6b}
 .identity{display:flex;flex-wrap:wrap;gap:4px;margin:3px 0}.id-chip{display:inline-flex;align-items:center;gap:5px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);background:#0f1520;font-size:11px;font-weight:700;color:var(--text)}.nation-chip{color:#c9d6ea}.club-chip .kit-dot{margin:0}
 .chem-id{display:block;font-size:9px;line-height:1.25;color:#c9e3d6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#design-toggle{white-space:nowrap}@media(max-width:799px){#design-toggle{padding:5px 8px;min-height:38px;font-size:11px}}

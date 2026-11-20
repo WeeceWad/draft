@@ -41,11 +41,14 @@
   function toast(message) { $('#toast').textContent = message; $('#toast').classList.add('visible'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('visible'), 4500); }
   // A new version went live: refresh once nothing is in play (the room is rejoined automatically).
   const ownBuild = document.querySelector('meta[name="touchline-build"]')?.content || null;
-  let newBuild = false;
+  let newBuild = null;
   function checkBuild(build) {
-    if (build && ownBuild && build !== ownBuild) newBuild = true;
+    if (build && ownBuild && build !== ownBuild) newBuild = build;
     if (!newBuild) return;
+    // Only once per version, so a page and server that disagree can never reload in a loop.
+    try { if (sessionStorage.getItem('touchline-reloaded-for') === newBuild) return; } catch { return; }
     if (busy || liveNow() || drag || document.activeElement?.matches?.('input,select,textarea')) { setTimeout(() => checkBuild(), 5000); return; }
+    try { sessionStorage.setItem('touchline-reloaded-for', newBuild); } catch {}
     location.reload();
   }
   async function api(url, body) {
@@ -413,7 +416,10 @@
     const fixtures = europe.fixtures.map(fixture => played(fixture.matchday) ? fixture : { ...fixture, result: null });
     const table = LeagueCore.euroTable({ ...europe, fixtures }), zone = rank => rank <= 8 ? 'zone-top' : rank <= 24 ? 'zone-mid' : 'zone-out';
     const tableHtml = `<div class="scroll-table full-table euro-wrap"><table class="euro-table"><thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead><tbody>${table.map(row => `<tr class="${zone(row.rank)} ${isManager(row.id) ? 'manager-row' : ''}"><td>${row.rank}</td><td>${kitDot(row.id)}${esc(row.name)}</td>${['played', 'won', 'drawn', 'lost', 'gd'].map(key => `<td>${row[key]}</td>`).join('')}<td class="points">${row.points}</td></tr>`).join('')}</tbody></table></div><p class="hint">1st–8th go straight to the last 16 · 9th–24th play a two-legged knockout play-off · 25th–36th are out.</p>`;
-    const nights = Array.from({ length: 8 }, (_, step) => { const games = fixtures.filter(fixture => fixture.matchday === step && managerMatch(fixture)); return games.length ? `<div class="fixture-group"><div class="eyebrow">Matchday ${step + 1} · ${played(step) ? 'played' : `after league matchday ${europe.dates[step].after}`}</div>${games.map(fixture => fixtureCard(fixture)).join('')}</div>` : ''; }).join('');
+    // Your league-phase nights as compact cards: the ones still to come, with the played ones folded away.
+    const night = step => { const games = fixtures.filter(fixture => fixture.matchday === step && managerMatch(fixture)); return games.length ? `<div class="comp comp-ucl"><div class="comp-head"><span class="comp-name">Matchday ${step + 1}</span><span class="comp-sub">${played(step) ? 'Played' : `After league matchday ${europe.dates[step].after}`}</span></div>${games.map(fixture => fixtureCard(fixture, Infinity, null, true)).join('')}</div>` : ''; };
+    const steps = Array.from({ length: 8 }, (_, step) => step), done = steps.filter(played), ahead = steps.filter(step => !played(step));
+    const nights = `${ahead.map(night).join('')}${done.length ? `<details class="history"${ahead.length ? '' : ' open'}><summary>Played nights (${done.length})</summary>${done.slice().reverse().map(night).join('')}</details>` : ''}`;
     const legShown = (round, leg) => played(europe.dates.findIndex(date => date.round === round && date.leg === leg));
     const tieCard = tie => {
       const legs = tie.legs.filter((_, index) => legShown(tie.round, index + 1)), complete = legs.length === (tie.round === 'F' ? 1 : 2), last = legs.at(-1)?.result;
@@ -483,7 +489,7 @@
       : room.window?.stage === 'auction' ? ''
       : room.window?.stage === 'arrange' ? (room.isHost ? `<button class="primary" data-do="closeWindow" ${disabled(!connected || busy)}>Close the window and resume the season →</button>` : '<p class="hint">Your host resumes the season once everyone is ready.</p>')
       : event === 'window' ? (room.isHost ? `<button class="primary" data-do="openWindow" ${disabled(!connected || busy || !!live)}>Open the January transfer window →</button>` : '<p class="hint">Your host opens the January window.</p>')
-      : room.isHost ? `${matchViewControl()}<div class="actions"><button class="primary" data-do="playRound" ${disabled(!connected || busy || !!live)}>${live ? 'Matchday in play…' : event === 'europe' ? `Play the ${esc(euroLabel(europe.step))} →` : event === 'cup' ? `Play the FA Cup ${esc(cupRound.name.toLowerCase())} →` : `Play matchday ${league.round + 1} →`}</button>${premier() && !LeagueCore.eventHasDerby(room.league) ? `<button data-do="skipToDerby" ${disabled(!connected || busy || !!live)}>Skip to the next manager match</button>` : ''}<button class="quiet" data-do="finishLeague" ${disabled(!connected || busy || !!live)}>Simulate remaining season</button></div>`
+      : room.isHost ? `${matchViewControl()}<div class="actions"><button class="primary" data-do="playRound" ${disabled(!connected || busy || !!live)}>${live ? 'Matchday in play…' : event === 'europe' ? `Play ${euroDate(europe.step).round ? `the ${esc(euroDate(europe.step).name.replace(' · ', ', ').replace(/^./, c => c.toLowerCase()))}` : `Champions League matchday ${europe.step + 1}`} →` : event === 'cup' ? `Play the FA Cup ${esc(cupRound.name.toLowerCase())} →` : `Play matchday ${league.round + 1} →`}</button>${premier() && !LeagueCore.eventHasDerby(room.league) ? `<button data-do="skipToDerby" ${disabled(!connected || busy || !!live)}>Skip to the next manager match</button>` : ''}<button class="quiet" data-do="finishLeague" ${disabled(!connected || busy || !!live)}>Simulate remaining season</button></div>`
       : `${matchViewControl()}<p class="hint">Your host kicks off each matchday. Everyone watches it live.</p>`;
     const history = latest > 0 ? `<details class="history"><summary>Previous league results</summary>${Array.from({ length: latest }, (_, index) => latest - 1 - index).map(round => block('league', `Matchday ${round + 1}`, games(round))).join('')}</details>` : '';
     const fixturesPanel = `<section class="panel stack"><div class="row"><h2>${finished ? 'Season complete' : 'Your fixtures'}</h2>${premier() ? `<button class="quiet" data-do="all-fixtures">${allFixtures ? 'Only manager games' : 'Every game'}</button>` : ''}</div>
@@ -497,8 +503,8 @@
   function render() {
     const focus = document.activeElement, focusId = focus?.id, value = focus && ['INPUT', 'SELECT'].includes(focus.tagName) ? focus.value : null;
     const caret = focus?.tagName === 'INPUT' && ['text', 'search'].includes(focus.type) ? [focus.selectionStart, focus.selectionEnd] : null;
-    $('#sound-toggle').hidden = !room; $('#sound-toggle').textContent = sound.enabled ? 'Sound on' : 'Sound off'; $('#sound-toggle').setAttribute('aria-pressed', sound.enabled);
-    $('#rating-toggle').hidden = !room?.game || !room.isHost; $('#rating-toggle').textContent = showRatings ? 'Hide ratings' : 'Show ratings';
+    $('#sound-toggle').hidden = !room; $('#sound-toggle').textContent = sound.enabled ? 'Sound on' : 'Sound off'; $('#sound-toggle').setAttribute('aria-pressed', sound.enabled); $('#sound-toggle').dataset.icon = sound.enabled ? '🔊' : '🔇';
+    $('#rating-toggle').hidden = !room?.game || !room.isHost; $('#rating-toggle').textContent = showRatings ? 'Hide ratings' : 'Show ratings'; $('#rating-toggle').dataset.icon = showRatings ? '★' : '☆';
     connection();
     $('#app').innerHTML = !room ? screen === 'setup' ? setup() : home() : room.ended ? endedScreen() : room.status === 'lobby' ? lobby() : navigation() + ({ auction: auctionOpen() ? auctionScreen : leagueScreen, teams: teamsScreen, transfers: transfersScreen, league: leagueScreen, cup: room.league?.cup ? cupScreen : leagueScreen, europe: room.league?.europe ? europeScreen : leagueScreen, summary: room.finished ? summaryScreen : leagueScreen }[tab] || auctionScreen)() + roomFooter();
     if (room?.game && tab === 'auction' && auctionOpen()) {
@@ -547,6 +553,10 @@
     timer.classList.toggle('urgent', seconds !== null && seconds <= 10 && round.status === 'open');
     if (seconds === 0) $('#bid-form')?.querySelectorAll('button,input').forEach(element => { element.disabled = true; });
   }
+  // Two designs: the elegant one by default, the classic one as a backup. Saved per device.
+  const designLabel = () => { const classic = document.getElementById('ui-elegant').disabled; $('#design-toggle').textContent = classic ? '◐ Classic' : '◑ Elegant'; $('#design-toggle').dataset.icon = classic ? '◐' : '◑'; $('#design-toggle').setAttribute('aria-label', `Design: ${classic ? 'classic' : 'elegant'}. Tap to switch.`); };
+  $('#design-toggle').addEventListener('click', () => { const sheet = document.getElementById('ui-elegant'); sheet.disabled = !sheet.disabled; try { localStorage.setItem('touchline-ui', sheet.disabled ? 'classic' : 'elegant'); } catch {} designLabel(); });
+  designLabel();
   $('#sound-toggle').addEventListener('click', () => { sound.toggle(); render(); });
   document.addEventListener('pointerdown', () => sound.unlock(), true);
   $('#rating-toggle').addEventListener('click', () => action('ratings', { show: !showRatings }));

@@ -1,0 +1,98 @@
+/* Elegant design: loaded over the classic stylesheet and switched off when the classic design is chosen. */
+:root{--bg:#0a0d14;--panel:#121722;--panel-2:#171d2a;--line:#232b3a;--muted:#8d99ad;--text:#eef2f8;--green:#7ee0a1;--gold:#e7c77d;--red:#f28b8b;--radius:18px;--shadow:0 1px 0 #ffffff08 inset,0 18px 40px -24px #000c}
+body{background:radial-gradient(1200px 600px at 80% -10%,#1b2540 0%,transparent 60%),radial-gradient(900px 500px at -10% 0%,#13261f 0%,transparent 55%),var(--bg);font:15px/1.55 "Inter",system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.005em;min-height:100vh}
+h1,h2,.brand span,.big-code,.live-minute,.bid-price{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-weight:600;letter-spacing:-.01em}
+h1{font-size:clamp(32px,6vw,52px)}h2{font-size:24px}
+.eyebrow{color:var(--gold);letter-spacing:.22em;font-weight:700;font-size:10.5px}
+.top{position:sticky;top:0;z-index:30;background:#0a0d14cc;backdrop-filter:blur(14px);border-bottom:1px solid #ffffff0d;max-width:none;padding:14px max(24px,calc((100vw - 1200px)/2))}
+.brand{color:var(--gold);font-size:22px}.brand span{font-size:19px;letter-spacing:.18em}.brand small{letter-spacing:.32em;color:var(--muted)}
+.panel{background:linear-gradient(180deg,var(--panel-2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:26px}
+button,.button{border-radius:12px;background:#1a2130;border-color:#2a3345;font-weight:600;transition:background .15s,border-color .15s,transform .1s}
+button:not(:disabled):hover{border-color:#3b4760;background:#1f2738}button:not(:disabled):active{transform:translateY(1px)}
+.primary{background:linear-gradient(180deg,#f1d590,var(--gold));color:#1b1407;border-color:transparent;font-weight:700}.primary:not(:disabled):hover{background:linear-gradient(180deg,#f6dfa4,#ecd08c)}
+.quiet{background:transparent}
+.pill{border-color:#2a3345;background:#ffffff05}
+input:not([type=range]),select{background:#0d121c;border-color:#2a3345;border-radius:12px}
+input[type=range],.check input{accent-color:var(--gold)}
+.tabs{background:#0f141e;border-color:#ffffff0f;border-radius:999px;padding:5px;box-shadow:var(--shadow)}
+.tabs button{border-radius:999px;font-weight:600;letter-spacing:.02em}
+.tabs button.active{background:linear-gradient(180deg,#262f42,#1d2534);color:var(--gold);box-shadow:0 0 0 1px #e7c77d33 inset}
+.budget,.big-code,.timer,.points,.goal-minute,.sale-row .price,.fixture .score{color:var(--gold)}
+.player-card,.summary-hero,.live-panel{background:radial-gradient(ellipse at 50% -10%,#2a2f44 0%,transparent 65%),linear-gradient(180deg,var(--panel-2),var(--panel))}
+.rating{background:var(--gold);color:#1b1407}
+.check{border-style:solid;border-color:#232b3a;background:#0f141e;border-radius:14px}
+.member{border-color:#ffffff0d}.sale-row,.fixture,th,td{border-color:#ffffff0d}
+.pitch{border-color:#2e5a45;border-radius:22px;box-shadow:0 30px 60px -30px #000;background:repeating-linear-gradient(0deg,#123326 0%,#123326 10%,#153a2c 10%,#153a2c 20%)}
+.slot{border-radius:12px;background:#0c241ce6;backdrop-filter:blur(2px)}
+.team-picker .selected,.squad-filters .selected,.watch-picker .selected,.segmented .selected{background:var(--gold);color:#1b1407;border-color:transparent}
+.comp{border-radius:16px;border-left-width:3px}
+#toast{background:#1d2534;border:1px solid #2a3345;border-radius:14px}
+@media(max-width:799px){.top{padding:12px 16px}.panel{padding:18px;border-radius:16px}.tabs{border-radius:20px 20px 0 0;background:#0d1219f2;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}}
+/* ---- Navigation: a side rail on wide screens, every section one click away. ---- */
+@media(min-width:1000px){
+  #app:has(>nav.tabs){display:grid;grid-template-columns:210px minmax(0,1fr);column-gap:28px;row-gap:20px;align-items:start}
+  #app:has(>nav.tabs)>*{grid-column:2;min-width:0}
+  #app>.room-head{grid-column:1/-1;margin:0}
+  #app>nav.tabs{grid-column:1;grid-row:2/span 40;position:sticky;top:86px;align-self:start;flex-direction:column;gap:4px;padding:8px;border-radius:20px;margin:0}
+  #app>nav.tabs button{flex:none;justify-content:flex-start;text-align:left;padding:12px 16px;border-radius:14px;font-size:14px}
+}
+/* ---- Top bar: light chips instead of heavy buttons. ---- */
+.top button{min-height:34px;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:600;background:#ffffff08;border-color:#ffffff14;color:#c9d2e0}
+.top button:not(:disabled):hover{background:#ffffff12}
+.connection{font-size:11px;letter-spacing:.06em}.connection.live{color:var(--green)}
+.connection.live:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:6px;box-shadow:0 0 10px var(--green)}
+/* ---- Room header. ---- */
+.room-head{padding:4px 2px}.room-head h1{font-size:30px}.room-head .eyebrow{color:var(--muted);letter-spacing:.18em}
+.budget{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-size:30px;font-weight:600}
+/* ---- Segmented controls and chips: quiet until chosen. ---- */
+.segmented{background:#0d121c;border:1px solid #232b3a;border-radius:14px;padding:4px;gap:4px}
+.segmented button{border:0;background:transparent;min-height:36px;border-radius:10px;color:var(--muted)}
+.segmented .selected{background:#232c3f!important;color:var(--gold)!important;box-shadow:0 0 0 1px #e7c77d40 inset}
+.squad-filters button,.team-picker button,.watch-picker button{border-radius:999px;background:#ffffff06}
+.team-picker .selected,.squad-filters .selected,.watch-picker .selected{background:#e7c77d1f!important;color:var(--gold)!important;box-shadow:0 0 0 1px #e7c77d66 inset}
+/* ---- Fixtures and competitions. ---- */
+.comp{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 7%,transparent),transparent 65%),#0e131d;border:1px solid #ffffff0d;border-left:3px solid var(--accent);padding:12px 16px 6px}
+.comp-name{letter-spacing:.16em;font-size:11px}
+.fixture-line .team-name{font-weight:600}
+.comp .fixture.compact .score,.fixture .score{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-weight:600;font-size:22px}
+.scorer-lines{color:#7d889b}
+/* ---- Tables. ---- */
+table{font-size:13.5px}th{font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:600}
+tbody tr:hover td{background:#ffffff05}
+.manager-row td,.manager-row td:nth-child(2){color:var(--gold)}
+/* ---- Auction. ---- */
+.player-card{border-color:#e7c77d26}
+.player-card h2{font-size:clamp(30px,5vw,46px)}
+.player-symbol{border-radius:24px}
+.bid-price{font-size:42px;color:var(--text)}
+.timer{font-size:28px}
+.bidder{border-radius:999px;background:#ffffff05}.bidder.leader{border-color:var(--gold);color:var(--gold)}
+.increments button{border-radius:999px}
+/* ---- Lobby. ---- */
+.big-code{font-size:68px;letter-spacing:.2em;text-shadow:0 0 40px #e7c77d33}
+.avatar{border-radius:50%;background:linear-gradient(135deg,#2a3348,#1b2232);color:var(--gold)}
+.kit-option{border-radius:50%;aspect-ratio:1;min-height:0}
+/* ---- Squad, bench and cards. ---- */
+.squad-player,.bench-place,.tie,.summary-stat,.award,.stat{background:#0e131d;border-color:#ffffff0f;border-radius:14px}
+.squad-player:not(:disabled):hover{border-color:#e7c77d55}
+.award{background:linear-gradient(135deg,#1d2232,#121722)}
+.id-chip{background:#ffffff06;border-color:#ffffff14}
+/* ---- Pitch. ---- */
+.slot{border-radius:12px;box-shadow:0 8px 18px -10px #000}
+.slot.selected{outline-color:var(--gold)}
+.chem-badge{box-shadow:0 0 0 2px #0a0d14}
+/* ---- Live. ---- */
+.live-panel{border-color:#e7c77d33}.live-minute{color:var(--gold);font-size:46px}.live-clock span{background:linear-gradient(90deg,#c9a85e,var(--gold))}
+.ticker .goal-event{color:var(--gold)!important}
+/* ---- Details/summary as quiet links. ---- */
+details>summary{cursor:pointer;color:var(--muted);list-style:none}details>summary::-webkit-details-marker{display:none}details>summary:before{content:'›';display:inline-block;margin-right:8px;transition:transform .15s}details[open]>summary:before{transform:rotate(90deg)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline-color:var(--gold)}
+@media(max-width:799px){.room-head h1{font-size:24px}.budget{font-size:24px}.big-code{font-size:52px}.top button{padding:5px 10px;font-size:11px}}
+.top button{white-space:nowrap}
+@media(max-width:799px){.brand{font-size:18px;gap:6px}.brand span{font-size:14px;letter-spacing:.14em}.brand small{font-size:7.5px;letter-spacing:.26em}.connection{font-size:0}.connection.live:before{margin:0}.top{gap:6px}}
+@media(max-width:799px){
+  .top button[data-icon]{font-size:0!important;width:38px;min-height:38px!important;padding:0!important;justify-content:center;flex:none}
+  .top button[data-icon]::before{content:attr(data-icon);font-size:16px;line-height:1}
+  .panel .actions>*{flex:1 1 100%}
+}
+.kit-options{grid-template-columns:repeat(auto-fill,44px);gap:10px}.kit-option{width:44px;height:44px;box-shadow:0 0 0 1px #ffffff1a inset}
