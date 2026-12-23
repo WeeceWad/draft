@@ -375,12 +375,12 @@ for (const stage of ['lobby', 'auction', 'season']) {
   assert.deepEqual(engine.unpack(engine.pack(chem)).league.fixtures, chem.league.fixtures, 'Chemistry seasons replay exactly');
 }
 // Mystery players: nothing but the position leaves the server until the auction ends, then everyone sees them all.
-for (const mystery of [1, 16]) {
+for (const mystery of [4, 33]) {
   let secret = lobby();
   secret = command(secret, 'a', 'settings', { capacity: 3, config: { ...config, mystery } });
   secret.members.forEach(member => { secret = command(secret, member.uid, 'ready', { ready: true }); });
   secret = command(secret, 'a', 'start');
-  const total = Math.min(33, mystery * 3), hidden = secret.mystery.ids.slice(), byId = new Map(secret.game.pool.map(entry => [entry.id, entry]));
+  const total = mystery, hidden = secret.mystery.ids.slice(), byId = new Map(secret.game.pool.map(entry => [entry.id, entry]));
   assert.equal(hidden.length, total); assert.equal(engine.view(secret, 'b').mystery.total, total);
   const sealed = state => { for (const uid of ['a', 'b', 'c']) { const seen = JSON.stringify(engine.view(state, uid)); for (const id of hidden) assert(!seen.includes(`"${id}"`) && !seen.includes(JSON.stringify(byId.get(id).player.name)), 'A mystery player never leaks'); } };
   let skippedOne = false, placedOne = false, guard = 0;
@@ -409,10 +409,11 @@ for (const mystery of [1, 16]) {
 {
   // Off by default, unknown values are ignored, and dev mode has nothing left to hide.
   assert.equal(engine.view(command(lobby(), 'a', 'start'), 'a').mystery, null);
-  let dev = lobby(); dev = command(dev, 'a', 'settings', { capacity: 3, config: { ...config, mystery: 7 } }); assert.equal(dev.config.mystery, 0);
-  dev = command(dev, 'a', 'settings', { capacity: 3, config: { ...config, mystery: 2, devMode: true } });
+  let dev = lobby(); dev = command(dev, 'a', 'settings', { capacity: 3, config: { ...config, mystery: 7 } }); assert.equal(dev.config.mystery, 7, 'The host picks any number');
+  for (const [given, kept] of [[500, 33], [-1, 0], [1.5, 0], ['4', 0]]) assert.equal(command(dev, 'a', 'settings', { capacity: 3, config: { ...config, mystery: given } }).config.mystery, kept);
+  dev = command(dev, 'a', 'settings', { capacity: 3, config: { ...config, mystery: 5, devMode: true } });
   dev.members.forEach(member => { dev = command(dev, member.uid, 'ready', { ready: true }); });
-  assert.equal(engine.view(command(dev, 'a', 'start'), 'a').mystery.players.length, 6);
+  assert.equal(engine.view(command(dev, 'a', 'start'), 'a').mystery.players.length, 5);
 }
 let room = command(lobby(), 'a', 'start');
 assert.equal(room.status, 'draft', 'Without dev mode the auction runs');

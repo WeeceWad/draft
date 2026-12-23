@@ -3,7 +3,7 @@ const path = require('node:path');
 const { createServer } = require('../server/index.cjs');
 const { MemoryStore } = require('../server/store.cjs');
 const packages = process.env.DRAFT_BROWSER_PACKAGES || require('node:path').resolve(__dirname, '../node_modules');
-const { chromium } = require(require.resolve('playwright', { paths: [packages] }));
+const { chromium } = require(require.resolve('playwright-core', { paths: [packages] }));
 (async () => {
   const service = await createServer({ store: new MemoryStore() });
   await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
@@ -151,7 +151,7 @@ const { chromium } = require(require.resolve('playwright', { paths: [packages] }
     await guest.screenshot({ path: path.resolve(__dirname, '../preview-online-rematch.png'), fullPage: true });
     // Mystery players: only a position while bidding, then one popup with everybody once the auction ends.
     const [ada, ben] = await Promise.all([0, 1].map(async () => { const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); page.on('pageerror', error => errors.push(error.message)); await page.goto(base); return page; }));
-    await ada.locator('[data-do=setup]').click(); await ada.locator('#host-name').fill('Ada'); await ada.locator('#mystery').selectOption('16'); await ada.locator('#create-form .primary').click(); await ada.locator('.big-code').waitFor();
+    await ada.locator('[data-do=setup]').click(); await ada.locator('#host-name').fill('Ada'); await ada.locator('[name=subs]').check(); await ada.locator('#mystery').fill('32'); await ada.locator('#create-form .primary').click(); await ada.locator('.big-code').waitFor();
     await ben.locator('#join-name').fill('Ben'); await ben.locator('#join-code').fill(await ada.locator('.big-code').innerText()); await ben.locator('#join-form .primary').click(); await ben.locator('.big-code').waitFor();
     for (const page of [ben, ada]) await page.locator('[data-do=ready]').click();
     await ada.locator('[data-do=start]').click(); await ada.locator('[data-do=reveal]').click(); await ben.locator('#bid-value:not([disabled])').waitFor();
@@ -170,7 +170,7 @@ const { chromium } = require(require.resolve('playwright', { paths: [packages] }
       }
       return { room, changed: true };
     });
-    for (const page of [ada, ben]) { await page.locator('dialog .reveal-list').waitFor(); assert.equal(await page.locator('.reveal-list li').count(), 22); assert.equal(await page.locator('.reveal-list .rating').count(), 22); assert(!(await page.locator('.reveal-list').innerText()).includes('Mystery player')); }
+    for (const page of [ada, ben]) { await page.locator('dialog .reveal-list').waitFor(); assert.equal(await page.locator('.reveal-list li').count(), 32); assert.equal(await page.locator('.reveal-list .rating').count(), 32); assert(!(await page.locator('.reveal-list').innerText()).includes('Mystery player')); }
     await ben.reload(); await ben.locator('dialog .reveal-list').waitFor(); await ben.locator('[data-do=close-dialog]').click();
     await ben.reload(); await ben.locator('nav.tabs').waitFor(); assert.equal(await ben.locator('dialog .reveal-list').count(), 0, 'The reveal shows once');
     await ben.locator('nav [data-do=tab][data-id=transfers]').click(); await ben.locator('[data-do=show-mystery]').click(); await ben.locator('dialog .reveal-list').waitFor();

@@ -56,14 +56,13 @@ function name(value) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 24) fail('Enter a name between 1 and 24 characters.');
   return value.trim();
 }
-// Mystery players per manager: none, one to three, or the whole pool (16 covers a squad with substitutes).
-const MYSTERY = [0, 1, 2, 3, 16];
+// Mystery players: the host picks how many of the whole pool are hidden. Anyone can win any number of them.
 // Until the auction ends, a mystery player only ever leaves the server as an anonymous id and their positions.
 const mysteryHidden = room => !!room.mystery && !room.mystery.revealed;
 const publicId = (room, id) => { const index = mysteryHidden(room) ? room.mystery.ids.indexOf(id) : -1; return index < 0 ? id : `mystery-${index + 1}`; };
 const privateId = (room, id) => { const match = /^mystery-(\d+)$/.exec(id || ''); return match && room.mystery?.ids[match[1] - 1] || id; };
 function pickMystery(room) {
-  const count = Math.min(room.game.pool.length, (room.config.mystery || 0) * room.game.managers.length);
+  const count = Math.min(room.game.pool.length, room.config.mystery || 0);
   if (!count) return null;
   const random = leagueCore.seeded((room.seed ^ 0x6d797374) >>> 0);
   return { ids: auction.shuffle(room.game.pool.map(entry => entry.id), random).slice(0, count), revealed: false };
@@ -72,7 +71,7 @@ const revealMystery = room => { if (mysteryHidden(room) && room.status === 'comp
 function settings(input, capacity) {
   if (!Number.isInteger(capacity) || capacity < 2 || capacity > 8) fail('Choose between 2 and 8 managers.');
   const config = { managerCount: capacity, names: Array.from({ length: capacity }, (_, i) => `Manager ${i + 1}`), formation: input.formation,
-    mode: input.mode, seasonFrom: input.seasonFrom, seasonTo: input.seasonTo, ratingMin: input.ratingMin, ratingMax: input.ratingMax, devMode: input.devMode === true, subs: input.subs === true, form: input.form === true, cup: input.cup === true, europe: input.europe === true, chemistry: input.chemistry === true, mystery: MYSTERY.includes(input.mystery) ? input.mystery : 0, january: input.january === true, competition: input.competition === 'premier' ? 'premier' : 'friends' };
+    mode: input.mode, seasonFrom: input.seasonFrom, seasonTo: input.seasonTo, ratingMin: input.ratingMin, ratingMax: input.ratingMax, devMode: input.devMode === true, subs: input.subs === true, form: input.form === true, cup: input.cup === true, europe: input.europe === true, chemistry: input.chemistry === true, mystery: Number.isInteger(input.mystery) && input.mystery > 0 ? Math.min(input.mystery, capacity * draft.squadSize({ subs: input.subs === true })) : 0, january: input.january === true, competition: input.competition === 'premier' ? 'premier' : 'friends' };
   if (!draft.poolShape(config.formation) || !['peak', 'season'].includes(config.mode) || !seasons.includes(config.seasonFrom) || !seasons.includes(config.seasonTo)
     || config.seasonFrom > config.seasonTo || !Number.isInteger(config.ratingMin) || !Number.isInteger(config.ratingMax)
     || config.ratingMin < 40 || config.ratingMax > 95 || config.ratingMin > config.ratingMax) fail('Choose valid formation, seasons and ratings.');
