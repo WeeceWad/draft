@@ -56,10 +56,23 @@ function name(value) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 24) fail('Enter a name between 1 and 24 characters.');
   return value.trim();
 }
+// Mystery players per manager: none, one to three, or the whole pool (16 covers a squad with substitutes).
+const MYSTERY = [0, 1, 2, 3, 16];
+// Until the auction ends, a mystery player only ever leaves the server as an anonymous id and their positions.
+const mysteryHidden = room => !!room.mystery && !room.mystery.revealed;
+const publicId = (room, id) => { const index = mysteryHidden(room) ? room.mystery.ids.indexOf(id) : -1; return index < 0 ? id : `mystery-${index + 1}`; };
+const privateId = (room, id) => { const match = /^mystery-(\d+)$/.exec(id || ''); return match && room.mystery?.ids[match[1] - 1] || id; };
+function pickMystery(room) {
+  const count = Math.min(room.game.pool.length, (room.config.mystery || 0) * room.game.managers.length);
+  if (!count) return null;
+  const random = leagueCore.seeded((room.seed ^ 0x6d797374) >>> 0);
+  return { ids: auction.shuffle(room.game.pool.map(entry => entry.id), random).slice(0, count), revealed: false };
+}
+const revealMystery = room => { if (mysteryHidden(room) && room.status === 'complete') room.mystery = { ...room.mystery, revealed: true }; };
 function settings(input, capacity) {
   if (!Number.isInteger(capacity) || capacity < 2 || capacity > 8) fail('Choose between 2 and 8 managers.');
   const config = { managerCount: capacity, names: Array.from({ length: capacity }, (_, i) => `Manager ${i + 1}`), formation: input.formation,
-    mode: input.mode, seasonFrom: input.seasonFrom, seasonTo: input.seasonTo, ratingMin: input.ratingMin, ratingMax: input.ratingMax, devMode: input.devMode === true, subs: input.subs === true, form: input.form === true, cup: input.cup === true, europe: input.europe === true, chemistry: input.chemistry === true, january: input.january === true, competition: input.competition === 'premier' ? 'premier' : 'friends' };
+    mode: input.mode, seasonFrom: input.seasonFrom, seasonTo: input.seasonTo, ratingMin: input.ratingMin, ratingMax: input.ratingMax, devMode: input.devMode === true, subs: input.subs === true, form: input.form === true, cup: input.cup === true, europe: input.europe === true, chemistry: input.chemistry === true, mystery: MYSTERY.includes(input.mystery) ? input.mystery : 0, january: input.january === true, competition: input.competition === 'premier' ? 'premier' : 'friends' };
   if (!draft.poolShape(config.formation) || !['peak', 'season'].includes(config.mode) || !seasons.includes(config.seasonFrom) || !seasons.includes(config.seasonTo)
     || config.seasonFrom > config.seasonTo || !Number.isInteger(config.ratingMin) || !Number.isInteger(config.ratingMax)
     || config.ratingMin < 40 || config.ratingMax > 95 || config.ratingMin > config.ratingMax) fail('Choose valid formation, seasons and ratings.');
@@ -154,6 +167,7 @@ function resolve(room, now, force = false) {
   }
   if (room.window?.stage === 'auction' && room.game.phase === 'complete') room.window = { ...room.window, stage: 'arrange' };
   room.round.finishedAt = now;
+  revealMystery(room);
   return true;
 }
 // Dev mode: skip the auction. Every manager gets a full XI, each player in the spot the balanced pool drew them for.
@@ -172,6 +186,24 @@ function autoDraft(room) {
     for (const entry of outfield) { used.add(entry.id); game = auction.buy({ ...game, phase: 'revealed', currentId: entry.id }, manager.id, Math.max(1, draft.rating(entry, game.config.mode) - 65)).game; }
   }
   room.game = { ...game, currentId: game.sales.at(-1).playerId, phase: 'complete' }; room.status = 'complete';
+}
+// The strongest XI from a squad: as many players as possible in positions they play, then the best ratings.
+// A hidden mystery player counts as an average one, so the choice gives nothing away.
+function bestBoard(room, squad, formation) {
+  const slots = draft.formations[formation], rate = entry => publicId(room, entry.id) !== entry.id ? 70 : draft.rating(entry, room.game.config.mode);
+  let best = new Map([[0, { score: 0, picks: [] }]]);
+  squad.forEach(entry => {
+    const next = new Map(best), rating = rate(entry);
+    for (const [mask, state] of best) slots.forEach((slot, index) => {
+      if (mask & 1 << index) return;
+      const score = state.score + 10000 + (draft.fits(entry.player, slot.position) ? 1000 : 0) + rating * leagueCore.fitMultiplier(slot.position, entry.player.positions), key = mask | 1 << index;
+      if (score > (next.get(key)?.score ?? -1)) next.set(key, { score, picks: [...state.picks, [index, entry.id]] });
+    });
+    best = next;
+  });
+  const board = Array(11).fill(null), top = [...best.values()].reduce((a, b) => b.score > a.score ? b : a);
+  for (const [index, id] of top.picks) board[index] = id;
+  return board;
 }
 // XIs lock when the league starts, and reopen while the January window's signings are being placed.
 const lineupsLocked = room => !room.game || (!!room.league && room.window?.stage !== 'arrange');
@@ -200,6 +232,7 @@ function apply(room, uid, command, now) {
   if (command.requestId && room.seen.includes(`${uid}:${command.requestId}`)) return { room, changed: false };
   // An ended game is frozen: nothing settles and nobody can act, apart from heading to a rematch.
   if (room.ended) { if (system) return { room, changed: false }; fail('The host has ended this game.', 409); }
+  if (command.playerId) command = { ...command, playerId: privateId(room, command.playerId) };
   const expired = resolve(room, now);
   const stale = command.roundId !== undefined && command.roundId !== (room.round?.id ?? null);
   if (stale && ['bid', 'withdraw', 'reveal', 'skip'].includes(command.type)) {
@@ -228,7 +261,9 @@ function apply(room, uid, command, now) {
       // Anyone who has not picked a kit gets the first free colour; kits never clash.
       for (const member of room.members) if (!member.kit) member.kit = Object.keys(draft.KITS).find(kit => !room.members.some(other => other.kit === kit));
       room.game = auction.createGame(config, pool.pool); room.status = 'draft';
+      room.mystery = pickMystery(room);
       if (config.devMode) autoDraft(room);
+      revealMystery(room);
       break;
     }
     case 'reveal': {
@@ -297,9 +332,8 @@ function apply(room, uid, command, now) {
     case 'autoPlace': {
       if (lineupsLocked(room)) fail('The starting XIs are locked for the league.', 409);
       const manager = room.game.managers.find(manager => manager.id === me.managerId);
-      const unplaced = auction.purchases(room.game, me.managerId).filter(sale => !manager.board.includes(sale.playerId)).map(sale => room.game.pool.find(entry => entry.id === sale.playerId));
-      const squad = manager.board.map(id => id ? room.game.pool.find(entry => entry.id === id) : unplaced.shift() || null);
-      const formation = draft.formationOf(room.game, manager), board = draft.remap(squad, formation, formation).map(entry => entry?.id || null);
+      const squad = auction.purchases(room.game, me.managerId).map(sale => room.game.pool.find(entry => entry.id === sale.playerId));
+      const board = bestBoard(room, squad, draft.formationOf(room.game, manager));
       room.game = { ...room.game, managers: room.game.managers.map(manager => manager.id === me.managerId ? { ...manager, board } : manager) }; break;
     }
     case 'startLeague': {
@@ -475,19 +509,21 @@ function linkNext(room, uid, next) {
   if (room.next) return { room, changed: false };
   room.next = next; return { room, changed: true };
 }
-function entryView(entry) {
+function entryView(room, entry) {
+  const hidden = publicId(room, entry.id);
+  if (hidden !== entry.id) return { id: hidden, mystery: true, player: { id: hidden, name: 'Mystery player', positions: entry.player.positions, nationality: null, peakRating: null }, season: { season: '', clubId: null, seasonRating: null }, club: null };
   return { id: entry.id, player: { id: entry.id, name: entry.player.name, positions: entry.player.positions, nationality: entry.player.nationality, peakRating: entry.player.peakRating },
     season: entry.season, club: clubMap.get(entry.season.clubId), ...(entry.january ? { january: true } : {}) };
 }
 function view(room, uid) {
   const me = member(room, uid);
   const round = room.round && { ...room.round, leader: leading(room) ? { managerId: leading(room)[0], price: leading(room)[1] } : null, active: active(room) };
-  if (round) delete round.offers;
+  if (round) { delete round.offers; round.playerId = publicId(room, round.playerId); }
   const skipped = room.game?.skipped || [];
   const known = room.game ? new Set([...room.game.sales.map(sale => sale.playerId), ...skipped, ...(room.round ? [room.round.playerId] : [])]) : new Set();
   // Only already revealed identities leave the server; unseen players stay private.
-  const game = room.game && { config: room.game.config, managers: room.game.managers, sales: room.game.sales, phase: room.game.phase,
-    pool: room.game.pool.filter(entry => known.has(entry.id)).map(entryView), skipped: skipped.slice(),
+  const game = room.game && { config: room.game.config, managers: room.game.managers.map(manager => ({ ...manager, board: manager.board.map(id => publicId(room, id)) })), sales: room.game.sales.map(sale => ({ ...sale, playerId: publicId(room, sale.playerId) })), phase: room.game.phase,
+    pool: room.game.pool.filter(entry => known.has(entry.id)).map(entry => entryView(room, entry)), skipped: skipped.map(id => publicId(room, id)),
     unseenCount: room.game.remaining.filter(id => !skipped.includes(id) && !(room.game.phase === 'revealed' && id === room.game.currentId)).length,
     remainingCount: room.game.remaining.length, totalPlayers: room.game.pool.length };
   // Planned Premier League results stay on the server until each matchday is played.
@@ -495,6 +531,7 @@ function view(room, uid) {
     form: !!room.league.form, cup: room.league.cup || null, europe: room.league.europe || null, window: room.league.window ? { after: room.league.window.after, done: room.league.window.done } : null, nextEvent: leagueCore.nextEvent(room.league) };
   return { id: room.id, code: room.code, capacity: room.capacity, config: room.config, status: room.status, ended: room.ended || null, revision: room.revision, expiresAt: room.expiresAt,
     isHost: room.hostUid === uid, me: me.managerId, preview: room.config.competition === 'premier' && room.game && !room.league ? premierClubs(room.game).map(club => ({ name: club.name, strength: club.strength })) : null, showRatings: room.showRatings !== false, finished: finished(room), next: room.next || null, live: room.live || null, matchView: room.matchView === 'pitch' ? 'pitch' : 'classic',
-    keepers: room.game ? room.game.managers.filter(manager => hasKeeper(room, manager.id)).map(manager => manager.id) : [], members: room.members.map(member => ({ managerId: member.managerId, name: member.name, ready: member.ready, isHost: member.uid === room.hostUid, kit: member.kit || null })), window: room.window || null, game, round, league };
+    keepers: room.game ? room.game.managers.filter(manager => hasKeeper(room, manager.id)).map(manager => manager.id) : [], members: room.members.map(member => ({ managerId: member.managerId, name: member.name, ready: member.ready, isHost: member.uid === room.hostUid, kit: member.kit || null })), window: room.window || null, game, round, league,
+    mystery: room.mystery ? { total: room.mystery.ids.length, revealed: room.mystery.revealed, players: room.mystery.revealed ? room.mystery.ids.map(id => room.game.sales.find(sale => sale.playerId === id)).filter(Boolean) : [] } : null };
 }
 module.exports = { FIELD, premierClubs, RoomError, create, pack, unpack, join, apply, view, resolve, leading, finished, linkNext, seasons, players };

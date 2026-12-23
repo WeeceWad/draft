@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const packages = process.env.DRAFT_BROWSER_PACKAGES || 'C:/Users/chocc/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules';
+const packages = process.env.DRAFT_BROWSER_PACKAGES || require('node:path').resolve(__dirname, '../node_modules');
 const { chromium } = require(require.resolve('playwright', { paths: [packages] }));
 (async () => {
   const browser = await chromium.launch({ headless: true, channel: 'msedge' });

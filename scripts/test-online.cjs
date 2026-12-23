@@ -374,6 +374,46 @@ for (const stage of ['lobby', 'auction', 'season']) {
   chem = command(chem, 'a', 'startLeague'); chem = command(chem, 'a', 'finishLeague'); assert(engine.finished(chem));
   assert.deepEqual(engine.unpack(engine.pack(chem)).league.fixtures, chem.league.fixtures, 'Chemistry seasons replay exactly');
 }
+// Mystery players: nothing but the position leaves the server until the auction ends, then everyone sees them all.
+for (const mystery of [1, 16]) {
+  let secret = lobby();
+  secret = command(secret, 'a', 'settings', { capacity: 3, config: { ...config, mystery } });
+  secret.members.forEach(member => { secret = command(secret, member.uid, 'ready', { ready: true }); });
+  secret = command(secret, 'a', 'start');
+  const total = Math.min(33, mystery * 3), hidden = secret.mystery.ids.slice(), byId = new Map(secret.game.pool.map(entry => [entry.id, entry]));
+  assert.equal(hidden.length, total); assert.equal(engine.view(secret, 'b').mystery.total, total);
+  const sealed = state => { for (const uid of ['a', 'b', 'c']) { const seen = JSON.stringify(engine.view(state, uid)); for (const id of hidden) assert(!seen.includes(`"${id}"`) && !seen.includes(JSON.stringify(byId.get(id).player.name)), 'A mystery player never leaks'); } };
+  let skippedOne = false, placedOne = false, guard = 0;
+  while (secret.status === 'draft' && guard++ < 200) {
+    secret = command(secret, 'a', 'reveal'); time += 2000; sealed(secret);
+    const isHidden = hidden.includes(secret.round.playerId), shown = engine.view(secret, 'a'), card = shown.game.pool.find(entry => entry.id === shown.round.playerId);
+    assert.equal(!!card.mystery, isHidden);
+    if (isHidden) { assert.deepEqual(card.player.positions, byId.get(secret.round.playerId).player.positions, 'The position is shown'); assert(!card.club && !card.player.nationality && card.player.peakRating === null); }
+    if (isHidden && !skippedOne) { skippedOne = true; secret = command(secret, 'a', 'skip'); sealed(secret); continue; }
+    const winner = secret.members.filter(member => shown.round.active.includes(member.managerId)).sort((x, y) => auction.purchases(secret.game, x.managerId).length - auction.purchases(secret.game, y.managerId).length)[0];
+    secret = command(secret, winner.uid, 'bid', { price: 1 });
+    if (secret.round.status === 'open') { time = secret.round.deadline; secret = command(secret, 'a', 'tick'); }
+    if (secret.status === 'draft' && isHidden && !placedOne) {
+      // The owner can put a mystery player on the pitch without learning who they are.
+      placedOne = true; const alias = engine.view(secret, winner.uid).game.sales.at(-1).playerId; assert.match(alias, /^mystery-\d+$/);
+      secret = command(secret, winner.uid, 'place', { playerId: alias, slot: 0 });
+      assert.equal(engine.view(secret, 'a').game.managers.find(manager => manager.id === winner.managerId).board[0], alias); sealed(secret);
+      assert.deepEqual(engine.view(engine.unpack(engine.pack(secret)), 'b'), engine.view(secret, 'b'), 'Mystery players survive a restart');
+    }
+  }
+  assert(skippedOne && placedOne); assert.equal(secret.status, 'complete');
+  const reveal = engine.view(secret, 'b').mystery;
+  assert(reveal.revealed); assert.deepEqual(reveal.players.map(sale => sale.playerId).sort(), hidden.slice().sort(), 'The reveal lists every mystery player');
+  assert(engine.view(secret, 'b').game.pool.every(entry => !entry.mystery && entry.player.peakRating));
+}
+{
+  // Off by default, unknown values are ignored, and dev mode has nothing left to hide.
+  assert.equal(engine.view(command(lobby(), 'a', 'start'), 'a').mystery, null);
+  let dev = lobby(); dev = command(dev, 'a', 'settings', { capacity: 3, config: { ...config, mystery: 7 } }); assert.equal(dev.config.mystery, 0);
+  dev = command(dev, 'a', 'settings', { capacity: 3, config: { ...config, mystery: 2, devMode: true } });
+  dev.members.forEach(member => { dev = command(dev, member.uid, 'ready', { ready: true }); });
+  assert.equal(engine.view(command(dev, 'a', 'start'), 'a').mystery.players.length, 6);
+}
 let room = command(lobby(), 'a', 'start');
 assert.equal(room.status, 'draft', 'Without dev mode the auction runs');
 assert.throws(() => command(room, 'b', 'formation', { formation: '3-5-2' }), /fixed formation/);

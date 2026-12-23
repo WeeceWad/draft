@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { createServer } = require('../server/index.cjs');
 const { MemoryStore } = require('../server/store.cjs');
-const packages = process.env.DRAFT_BROWSER_PACKAGES || 'C:/Users/chocc/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules';
+const packages = process.env.DRAFT_BROWSER_PACKAGES || require('node:path').resolve(__dirname, '../node_modules');
 const { chromium } = require(require.resolve('playwright', { paths: [packages] }));
 (async () => {
   const service = await createServer({ store: new MemoryStore() });
@@ -62,8 +62,8 @@ const { chromium } = require(require.resolve('playwright', { paths: [packages] }
     await host.locator('nav [data-do=tab][data-id=teams]').click(); await host.locator('[data-do=team][data-id=manager-2]').click();
     assert.equal(await host.locator('.slot:disabled').count(), 11);
     assert.equal(await host.locator('.slot .paid').first().innerText(), '£10m');
-    assert(await guest.locator('#rating-toggle').isHidden(), 'Only the host can change rating visibility');
-    await host.locator('#rating-toggle').click(); await host.waitForFunction(() => !document.querySelector('.small-rating'));
+    await guest.locator('#menu-button').click(); assert.equal(await guest.locator('#rating-toggle').count(), 0, 'Only the host can change rating visibility'); await guest.locator('[data-do=close-dialog]').click();
+    await host.locator('#menu-button').click(); await host.locator('#rating-toggle').click(); await host.locator('[data-do=close-dialog]').click(); await host.waitForFunction(() => !document.querySelector('.small-rating'));
     await guest.waitForFunction(() => !document.querySelector('.small-rating'));
     await host.locator('nav [data-do=tab][data-id=transfers]').click(); assert.match(await host.locator('.sale-row').innerText(), /Blair/); assert.equal(await host.locator('.sale-row .rating').count(), 0);
     await host.locator('nav [data-do=tab][data-id=auction]').click();
@@ -104,14 +104,13 @@ const { chromium } = require(require.resolve('playwright', { paths: [packages] }
       }
       return { room, changed: true };
     });
-    await host.locator('[data-do=reveal]').waitFor();
-    assert.match(await host.locator('[data-do=reveal]').innerText(), /skipped player/);
+    await host.locator('[data-do=reveal]', { hasText: 'skipped player' }).waitFor();
     await host.locator('[data-do=reveal]').click(); await host.locator('.player-card .eyebrow').filter({ hasText: 'BACK FOR BIDDING' }).waitFor();
     assert.equal(await host.locator('.player-card h2').innerText(), skippedNames[0]);
     assert.equal(await host.locator('.player-card .eyebrow').innerText(), 'BACK FOR BIDDING');
     assert.equal(await host.locator('#timer').innerText(), 'Waiting');
     // Re-skipping rotates the queue and the other skipped player gets their turn.
-    await host.locator('[data-do=skip]').click();
+    await host.locator('[data-do=skip]').click(); await host.locator('[data-skipped]').nth(1).waitFor();
     assert.deepEqual(await host.locator('[data-skipped] strong').allTextContents(), [skippedNames[1], skippedNames[0]]);
     for (const name of [skippedNames[1], skippedNames[0]]) {
       await host.locator('[data-do=reveal]').click(); await host.locator('.player-card .eyebrow').filter({ hasText: 'BACK FOR BIDDING' }).waitFor();
@@ -147,10 +146,35 @@ const { chromium } = require(require.resolve('playwright', { paths: [packages] }
     await third.goto(`${base}/?code=${newCode}`); await third.locator('.big-code').waitFor();
     assert.equal(await third.locator('.big-code').innerText(), newCode); assert.equal(await third.locator('.member').count(), 3);
     await third.reload(); await third.locator('.big-code').waitFor(); assert.equal(await third.locator('.big-code').innerText(), newCode);
-    await third.locator('.room-head ~ details summary, details summary.hint').first().click(); await third.locator('[data-do=leave]').click();
+    await third.locator('#menu-button').click(); await third.locator('[data-do=leave]').click();
     await third.locator('#join-form').waitFor(); assert(third.url().endsWith('/'));
     await guest.screenshot({ path: path.resolve(__dirname, '../preview-online-rematch.png'), fullPage: true });
+    // Mystery players: only a position while bidding, then one popup with everybody once the auction ends.
+    const [ada, ben] = await Promise.all([0, 1].map(async () => { const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); page.on('pageerror', error => errors.push(error.message)); await page.goto(base); return page; }));
+    await ada.locator('[data-do=setup]').click(); await ada.locator('#host-name').fill('Ada'); await ada.locator('#mystery').selectOption('16'); await ada.locator('#create-form .primary').click(); await ada.locator('.big-code').waitFor();
+    await ben.locator('#join-name').fill('Ben'); await ben.locator('#join-code').fill(await ada.locator('.big-code').innerText()); await ben.locator('#join-form .primary').click(); await ben.locator('.big-code').waitFor();
+    for (const page of [ben, ada]) await page.locator('[data-do=ready]').click();
+    await ada.locator('[data-do=start]').click(); await ada.locator('[data-do=reveal]').click(); await ben.locator('#bid-value:not([disabled])').waitFor();
+    assert.equal(await ben.locator('.player-card h2').innerText(), 'Mystery player'); assert.equal(await ben.locator('.player-card .rating').count(), 0);
+    await ben.screenshot({ path: path.resolve(__dirname, '../preview-mystery-mobile.png') });
+    await ben.locator('#bid-value').fill('9'); assert.equal(await ben.locator('#bid-button').innerText(), 'Bid £9m', 'The button says what it will bid'); await ben.locator('#bid-button').click();
+    await ada.locator('[data-do=withdraw]').click(); await ben.waitForFunction(() => document.querySelector('.player-card')?.textContent.includes('Ben signed them for'));
+    await ben.locator('nav [data-do=tab][data-id=teams]').click(); await ben.locator('.slot').first().click(); await ben.locator('.squad-player').click(); await ben.waitForFunction(() => document.querySelector('.slot .paid')?.textContent === '£9m');
+    await service.store.mutate(await ada.evaluate(() => localStorage.getItem('touchline-online-room')), room => {
+      const engine = require('../server/room-engine.cjs'), auction = require('../src/auction-core.js'); let now = Date.now();
+      while (room.status === 'draft') {
+        room = engine.apply(room, room.hostUid, { type: 'reveal' }, now).room; now += 2000;
+        const active = engine.view(room, room.hostUid).round.active, winner = room.members.filter(member => active.includes(member.managerId)).sort((a, b) => auction.purchases(room.game, a.managerId).length - auction.purchases(room.game, b.managerId).length)[0];
+        room = engine.apply(room, winner.uid, { type: 'bid', price: 1 }, now).room;
+        if (room.round.status === 'open') { now = room.round.deadline; room = engine.apply(room, null, { type: 'tick' }, now).room; }
+      }
+      return { room, changed: true };
+    });
+    for (const page of [ada, ben]) { await page.locator('dialog .reveal-list').waitFor(); assert.equal(await page.locator('.reveal-list li').count(), 22); assert.equal(await page.locator('.reveal-list .rating').count(), 22); assert(!(await page.locator('.reveal-list').innerText()).includes('Mystery player')); }
+    await ben.reload(); await ben.locator('dialog .reveal-list').waitFor(); await ben.locator('[data-do=close-dialog]').click();
+    await ben.reload(); await ben.locator('nav.tabs').waitFor(); assert.equal(await ben.locator('dialog .reveal-list').count(), 0, 'The reveal shows once');
+    await ben.locator('nav [data-do=tab][data-id=transfers]').click(); await ben.locator('[data-do=show-mystery]').click(); await ben.locator('dialog .reveal-list').waitFor();
     assert.deepEqual(errors, []);
-    console.log('Online browser passed: three separate managers, live bidding/input retention, withdrawals, reload/rejoin, own-only pitch edits, prices/ratings, mobile layouts and shared full league.');
+    console.log('Online browser passed: three separate managers, live bidding/input retention, withdrawals, reload/rejoin, own-only pitch edits, prices/ratings, mobile layouts shared full league and mystery player reveal.');
   } finally { await browser.close(); await service.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
